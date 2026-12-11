@@ -15,6 +15,7 @@ type Config struct {
 	TelegramChatID        string
 	TelegramUserID        string
 	TelegramWebhookSecret string
+	Pprof                 bool // PPROF=1 serves net/http/pprof on the metrics port
 }
 
 func Load() Config {
@@ -30,6 +31,7 @@ func Load() Config {
 		TelegramChatID:        getenv("TELEGRAM_CHAT_ID", ""),
 		TelegramUserID:        getenv("TELEGRAM_USER_ID", ""),
 		TelegramWebhookSecret: getenv("TELEGRAM_WEBHOOK_SECRET", ""),
+		Pprof:                 os.Getenv("PPROF") == "1",
 	}
 }
 

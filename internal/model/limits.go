@@ -33,8 +33,10 @@ func checkList(field string, items []string, maxItems, maxItem int) *APIError {
 		return ValidationError(fmt.Sprintf("%s must have at most %d entries", field, maxItems))
 	}
 	for i, it := range items {
-		if err := checkText(fmt.Sprintf("%s[%d]", field, i), it, maxItem); err != nil {
-			return err
+		// Format the field name only on failure: building it for every valid
+		// element was the top allocation in BenchmarkEnvelopeValidate/RESULT.
+		if utf8.RuneCountInString(it) > maxItem {
+			return checkText(fmt.Sprintf("%s[%d]", field, i), it, maxItem)
 		}
 	}
 	return nil

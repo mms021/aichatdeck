@@ -34,3 +34,30 @@ func TestLimiterExposesRemainingBudget(t *testing.T) {
 		t.Fatalf("over-budget call: ok=%v remaining=%d, want ok=false remaining=0", ok, remaining)
 	}
 }
+
+// The limiter sits in front of every authenticated request behind one mutex.
+// Parallel with many keys shows the cost of that lock under contention.
+func BenchmarkLimiterAllow(b *testing.B) {
+	keys := make([]string, 1024)
+	for i := range keys {
+		keys[i] = "agent-" + strconv.Itoa(i)
+	}
+	b.Run("serial", func(b *testing.B) {
+		l := newLimiter(1<<30, time.Minute)
+		i := 0
+		for b.Loop() {
+			l.allow(keys[i&1023])
+			i++
+		}
+	})
+	b.Run("parallel", func(b *testing.B) {
+		l := newLimiter(1<<30, time.Minute)
+		b.RunParallel(func(pb *testing.PB) {
+			i := 0
+			for pb.Next() {
+				l.allow(keys[i&1023])
+				i++
+			}
+		})
+	})
+}
