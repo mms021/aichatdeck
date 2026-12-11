@@ -2,7 +2,7 @@ PG_PORT ?= 47432
 export PG_PORT
 TEST_DATABASE_URL ?= postgres://aichatdeck:aichatdeck@localhost:$(PG_PORT)/aichatdeck?sslmode=disable
 
-.PHONY: up down test lint build proto evals langfuse langfuse-down
+.PHONY: up down test bench lint build proto evals langfuse langfuse-down
 
 up:
 	docker compose up -d --build
@@ -14,6 +14,12 @@ down:
 test:
 	docker compose up -d --wait postgres
 	TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -race -count=1 ./...
+
+# Benchmarks. CPU ones need nothing; store ones (SKIP LOCKED queue, memory
+# search) need Postgres and are skipped without TEST_DATABASE_URL.
+bench:
+	docker compose up -d --wait postgres
+	TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -run '^$$' -bench . -benchmem ./...
 
 lint:
 	test -z "$$(gofmt -l .)" || (gofmt -l . && exit 1)

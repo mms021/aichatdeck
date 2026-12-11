@@ -201,6 +201,44 @@ races the old setup hid. Each fix has a test that races real connections and
 | Kafka stopped during traffic | API unaffected; events wait in the outbox |
 | Kafka restarted | backlog drained in ~4 s, every event delivered |
 
+### Profiling and benchmarks
+
+Benchmarks cover the hot paths: envelope validation (every message), ID
+generation (every entity), the rate limiter (every request), the
+`SKIP LOCKED` verification queue and ranked memory search (`make bench`).
+CPU and allocation profiles of the first two found work done on the happy
+path; medians of 6 runs, Apple M-series, Go 1.27:
+
+| Benchmark | Before | After | Allocations | Fix |
+|---|---|---|---|---|
+| `EnvelopeValidate/RESULT` | 599 ns | 465 ns (−22%) | 7 → 3 | `checkList` formatted a field name for every valid element; now only on failure |
+| `idgen.New` | 366 ns | 240 ns (−34%) | 8 → 1 | hex-encode into a fixed buffer instead of `fmt.Sprintf` |
+
+Neither is a bottleneck next to a PostgreSQL round trip; they show the loop:
+profile, find the cause, fix, prove it with a benchmark.
+
+Against PostgreSQL 17 in Docker on the same machine:
+
+| Benchmark | Result |
+|---|---|
+| `ClaimVerification/serial` — one worker claims and releases a job | 1.4 ms/op, ~700 claims/s |
+| `ClaimVerification/parallel` — 8 workers on the same 64 jobs | 0.47 ms/op, ~2100 claims/s: `SKIP LOCKED` lets workers pass each other instead of queueing |
+| `MemorySearch` — ranked search over 1000 records | 3.8 ms/op; `EXPLAIN ANALYZE`: 2.3 ms in SQL, the rest decoding 50 rows |
+
+`EXPLAIN` also shows the ceiling: the `OR content ILIKE` fallback keeps the
+planner on a sequential scan, so the GIN index on `search` is never used.
+Fine at this size; at tens of thousands of records, split the query into a
+GIN-backed full-text part and a substring part (`pg_trgm`).
+
+Live profiles: start the server with `PPROF=1` and `net/http/pprof` is served
+on the metrics port, off the public API:
+
+```bash
+go tool pprof -http=: http://localhost:47090/debug/pprof/profile?seconds=30   # CPU
+go tool pprof -http=: http://localhost:47090/debug/pprof/heap                 # memory
+curl -s localhost:47090/debug/pprof/goroutine?debug=1 | head                 # goroutines
+```
+
 ## How it works
 
 **Transactional outbox.** Task transitions append an `outbox` row in the same
@@ -268,6 +306,7 @@ docs/              RFCs, ADRs, MCP and onboarding guides (Russian)
 |---|---|
 | `make up` / `make down` | full stack in Docker |
 | `make test` | Postgres in Docker, `go test -race ./...` (one schema per test) |
+| `make bench` | benchmarks; store ones need Postgres |
 | `make lint` | `gofmt`, `go vet` |
 | `make proto` | `buf lint` + regenerate gRPC code |
 | `make evals` | oracle harness check + retrieval eval (no API cost) |
@@ -280,6 +319,7 @@ docs/              RFCs, ADRs, MCP and onboarding guides (Russian)
 | `REDIS_ADDR` | `localhost:47379` |
 | `KAFKA_BROKERS` / `KAFKA_TOPIC` | `localhost:47092` / `aichatdeck.task-events` (empty brokers: no Kafka export) |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_USER_ID`, `TELEGRAM_WEBHOOK_SECRET` | unset: no operator channel |
+| `PPROF` | unset; `1` serves `/debug/pprof/` on the metrics port |
 
 CI runs gofmt, vet, race-enabled tests against Postgres, a full
 `docker compose` smoke test (including events reaching the Kafka consumer),

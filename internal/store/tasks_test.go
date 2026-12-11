@@ -10,7 +10,7 @@ import (
 	"aichatdeck/internal/model"
 )
 
-func openTestDB(t *testing.T) *AgentStoreSet {
+func openTestDB(t testing.TB) *AgentStoreSet {
 	t.Helper()
 	path := dbtest.URL(t)
 	sqlDB, err := db.Open(path)
@@ -41,7 +41,7 @@ func failTrigger(name, event, table, when string) string {
 		CREATE TRIGGER ` + name + ` BEFORE ` + event + ` ON ` + table + ` FOR EACH ROW ` + when + ` EXECUTE FUNCTION ` + name + `()`
 }
 
-func mustCreateAgent(t *testing.T, s *AgentStore) model.Agent {
+func mustCreateAgent(t testing.TB, s *AgentStore) model.Agent {
 	t.Helper()
 	a, err := s.Create(context.Background(), model.RegisterRequest{})
 	if err != nil {
