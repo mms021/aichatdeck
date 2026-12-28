@@ -2,7 +2,7 @@ PG_PORT ?= 47432
 export PG_PORT
 TEST_DATABASE_URL ?= postgres://aichatdeck:aichatdeck@localhost:$(PG_PORT)/aichatdeck?sslmode=disable
 
-.PHONY: up down test lint build proto evals langfuse langfuse-down
+.PHONY: up down test lint vuln build proto evals langfuse langfuse-down
 
 up:
 	docker compose up -d --build
@@ -18,6 +18,10 @@ test:
 lint:
 	test -z "$$(gofmt -l .)" || (gofmt -l . && exit 1)
 	go vet ./...
+
+# Known vulnerabilities reachable from our code.
+vuln:
+	go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
 build:
 	CGO_ENABLED=0 go build ./...
